@@ -1,0 +1,4 @@
+titre,auteur,date,url,texte,type,nb_comments,co_auteurs
+Wolves in the news,Alice,2026-11-20,https://news.example/wolves,Une discussion concernant les loups.,Hacker News,12,
+Wolves and ecosystems,Bob,2026-11-21,https://arxiv.example/wolves,Un article scientifique sur les ecosystemes.,Arxiv,0,"[""Carol"", ""Dave""]"
+Document cree par l'usine,Eve,2026-11-22,https://news.example/factory,Texte produit par l'usine.,Hacker News,3,

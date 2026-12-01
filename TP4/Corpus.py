@@ -1,9 +1,23 @@
+import re
 import json
+from bisect import bisect_right
+from collections import Counter
 
 import pandas as pd
 
 import Author
 import Document
+
+
+def supprimer_balises(texte: str) -> str:
+	return re.sub(r"<[^>]*>", " ", texte)
+
+
+def nettoyer_texte(texte: str) -> str:
+	texte = supprimer_balises(texte).lower()
+	texte = re.sub(r"[\r\n]+", " ", texte)
+	texte = re.sub(r"\d+", " ", texte)
+	return re.sub(r"[^\w']+", " ", texte).strip()
 
 
 class Corpus:
@@ -22,6 +36,8 @@ class Corpus:
 			self.id2doc: dict = dict()
 			self.ndoc: int = 0
 			self.naut: int = 0
+			self._texte_corpus: str | None = None
+			self._bornes_documents: list[tuple[int, int]] = []
 			Corpus._initialized = True
 
 
@@ -42,6 +58,109 @@ class Corpus:
 			self.authors[author] = Author.Author(author, 0, dict())
 			self.naut += 1
 		self.authors[author].add(document)
+		self._texte_corpus = None
+		self._bornes_documents = []
+
+
+	def _construire_index_texte(self) -> None:
+		textes: list[str] = []
+		bornes: list[tuple[int, int]] = []
+		position = 0
+
+		for document in self.id2doc.values():
+			texte = document.texte
+			debut = position
+			fin = debut + len(texte)
+			textes.append(texte)
+			bornes.append((debut, fin))
+			position = fin + 1
+
+		self._texte_corpus = "\n".join(textes)
+		self._bornes_documents = bornes
+
+
+	def search(self, mot_clef: str) -> list[str]:
+		"""Renvoie une fois chaque document contenant le mot-clef."""
+		if not mot_clef:
+			raise ValueError("Le mot-clef ne peut pas être vide.")
+
+		if self._texte_corpus is None:
+			self._construire_index_texte()
+
+		assert self._texte_corpus is not None
+		motif = re.compile(re.escape(mot_clef), re.IGNORECASE)
+		documents_trouves: list[str] = []
+		indices_trouves: set[int] = set()
+		debuts = [debut for debut, _ in self._bornes_documents]
+
+		for correspondance in motif.finditer(self._texte_corpus):
+			index = bisect_right(debuts, correspondance.start()) - 1
+			if index < 0 or index in indices_trouves:
+				continue
+			_, fin = self._bornes_documents[index]
+			if correspondance.start() < fin:
+				indices_trouves.add(index)
+				documents_trouves.append(self.id2doc[index].texte)
+
+		return documents_trouves
+
+
+	def concorde(self, expression: str, taille_contexte: int) -> pd.DataFrame:
+		"""Construit un concordancier avec le contexte demandé autour des motifs."""
+		if taille_contexte < 0:
+			raise ValueError("La taille du contexte doit être positive ou nulle.")
+		if self._texte_corpus is None:
+			self._construire_index_texte()
+
+		assert self._texte_corpus is not None
+		motif = re.compile(expression, re.IGNORECASE)
+		resultats: list[dict[str, str]] = []
+
+		for correspondance in motif.finditer(self._texte_corpus):
+			debut, fin = correspondance.span()
+			resultats.append({
+				"contexte gauche": self._texte_corpus[max(0, debut - taille_contexte):debut],
+				"motif trouvé": correspondance.group(),
+				"contexte droit": self._texte_corpus[fin:fin + taille_contexte],
+			})
+
+		return pd.DataFrame(
+			resultats,
+			columns=["contexte gauche", "motif trouvé", "contexte droit"],
+		)
+
+
+	def stats(self, n: int) -> pd.DataFrame:
+		"""Affiche le vocabulaire distinct et les n mots les plus fréquents."""
+		if n < 0:
+			raise ValueError("n doit être positif ou nul.")
+
+		frequences: Counter[str] = Counter()
+		frequence_documents: Counter[str] = Counter()
+
+		for document in self.id2doc.values():
+			mots = nettoyer_texte(document.texte).split()
+			frequences.update(mots)
+			frequence_documents.update(set(mots))
+
+		freq = pd.DataFrame(
+			[
+				{"mot": mot, "tf": nombre, "df": frequence_documents[mot]}
+				for mot, nombre in frequences.items()
+			],
+			columns=["mot", "tf", "df"],
+		)
+		if not freq.empty:
+			freq = freq.sort_values(
+				["tf", "mot"],
+				ascending=[False, True],
+				ignore_index=True,
+			)
+
+		print("Nombre de mots différents dans le corpus :", len(freq))
+		print("Mots les plus fréquents :")
+		print(freq.head(n).to_string(index=False))
+		return freq
 
 
 	def showByTitle(self, n: int) -> None:
