@@ -6,6 +6,7 @@ from math import log, sqrt
 from typing import Iterable
 
 import pandas as pd
+from tqdm import tqdm
 
 _corpus_path = os.path.abspath(
 	os.path.join(os.path.dirname(__file__), "..", "TP", "TP_3-4", "TP4")
@@ -36,7 +37,7 @@ class SearchEngine:
 		frequence_documents: Counter[str] = Counter()
 		comptages_documents: list[Counter[str]] = []
 
-		for document in self.documents:
+		for document in tqdm(self.documents, desc="Construction TF-IDF", unit="document"):
 			comptages = Counter(_tokeniser(document.texte))
 			comptages_documents.append(comptages)
 			frequences.update(comptages)
